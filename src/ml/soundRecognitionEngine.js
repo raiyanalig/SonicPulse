@@ -4,15 +4,16 @@
  *
  * Connects:
  * - Pretrained YAMNet neural network
- * - Sound classification logic
- * - Environmental sound event generation
+ * - Temporal sound detection
+ * - Application-level sound classification
  *
- * This module performs actual neural-network inference.
- * Audio processing stays in the browser.
+ * Processing pipeline:
+ * Audio frame -> YAMNet -> Temporal detection -> Sound event
  */
 
 import { YamnetLoader } from './yamnetLoader.js';
 import { SoundClassifier } from './soundClassifier.js';
+import { TemporalSoundDetector } from './temporalSoundDetector.js';
 
 export class SoundRecognitionEngine {
   constructor({
@@ -20,20 +21,32 @@ export class SoundRecognitionEngine {
     onResult = () => {},
     onError = () => {},
     maxResults = 5,
-    scoreThreshold = 0
+    scoreThreshold = 0,
+    temporalWindowSize = 5,
+    minOccurrences = 3,
+    minAverageScore = 0.35
   } = {}) {
     this.onStateChange = onStateChange;
     this.onResult = onResult;
     this.onError = onError;
 
+    // Pretrained neural network.
     this.yamnet = new YamnetLoader({
       maxResults,
       scoreThreshold
     });
 
+    // Application-level sound classification.
     this.soundClassifier = new SoundClassifier({
       minScore: 0.10,
       maxResults
+    });
+
+    // Temporal prediction smoothing.
+    this.temporalDetector = new TemporalSoundDetector({
+      windowSize: temporalWindowSize,
+      minOccurrences,
+      minAverageScore
     });
 
     this.isLoading = false;
@@ -75,7 +88,7 @@ export class SoundRecognitionEngine {
       });
 
       console.info(
-        '[SonicPulse AI] YAMNet inference engine ready.'
+        '[SonicPulse AI] Recognition engine ready.'
       );
 
       return true;
@@ -98,9 +111,9 @@ export class SoundRecognitionEngine {
   }
 
   /**
-   * Run YAMNet inference on one prepared audio frame.
+   * Recognize sounds from one prepared audio frame.
    *
-   * Expected frame:
+   * Expected model input:
    * - Float32Array
    * - 16,000 Hz
    * - 15,600 samples
@@ -118,7 +131,10 @@ export class SoundRecognitionEngine {
       );
     }
 
-    if (!audioFrame || !(audioFrame.samples instanceof Float32Array)) {
+    if (
+      !audioFrame ||
+      !(audioFrame.samples instanceof Float32Array)
+    ) {
       throw new TypeError(
         'A valid audio frame with Float32Array samples is required.'
       );
@@ -126,36 +142,51 @@ export class SoundRecognitionEngine {
 
     if (audioFrame.sampleRate !== 16000) {
       throw new Error(
-        'YAMNet audio input must use a 16,000 Hz sample rate.'
+        'YAMNet requires a 16,000 Hz sample rate.'
       );
     }
 
     if (audioFrame.samples.length !== 15600) {
       throw new Error(
-        'YAMNet audio frames must contain exactly 15,600 samples.'
+        'YAMNet requires exactly 15,600 samples per frame.'
       );
     }
 
     this.isProcessing = true;
 
     try {
-      // Step 1: Run neural-network inference.
+      // STEP 1: Run pretrained YAMNet inference.
       const rawResults = this.yamnet.classify(
         audioFrame.samples,
         audioFrame.sampleRate
       );
 
-      // Step 2: Extract ranked model predictions.
+      // STEP 2: Extract the model predictions.
       const predictions =
         this.yamnet.getTopPredictions(rawResults);
 
-      // Step 3: Convert predictions into SonicPulse events.
-      const events =
-        this.soundClassifier.processPredictions(predictions);
+      // STEP 3: Smooth predictions across multiple frames.
+      const temporalResult =
+        this.temporalDetector.process(predictions);
 
-      // Step 4: Identify the most important event.
+      // STEP 4: Keep only temporally confirmed predictions.
+      const confirmedPredictions =
+        temporalResult.confirmed.map((item) => ({
+          name: item.name,
+          score: item.weightedScore
+        }));
+
+      // STEP 5: Convert confirmed predictions into events.
+      const events =
+        this.soundClassifier.processPredictions(
+          confirmedPredictions
+        );
+
+      // STEP 6: Find the highest-priority event.
       const primaryEvent =
-        this.soundClassifier.getHighestPriorityEvent(events);
+        this.soundClassifier.getHighestPriorityEvent(
+          events
+        );
 
       this.totalFramesProcessed++;
 
@@ -166,8 +197,15 @@ export class SoundRecognitionEngine {
 
         processedAt: Date.now(),
 
+        // Original YAMNet predictions.
         predictions,
 
+        // Predictions after temporal analysis.
+        temporalCandidates: temporalResult.candidates,
+
+        confirmedSounds: temporalResult.confirmed,
+
+        // Classified SonicPulse events.
         events,
 
         primaryEvent,
@@ -189,7 +227,16 @@ export class SoundRecognitionEngine {
   }
 
   /**
-   * Update application-level alert thresholds.
+   * Reset temporal history.
+   *
+   * Call when a new monitoring session begins.
+   */
+  resetHistory() {
+    this.temporalDetector.reset();
+  }
+
+  /**
+   * Update application alert thresholds.
    */
   setAlertThreshold(priority, threshold) {
     this.soundClassifier.setAlertThreshold(
@@ -199,22 +246,25 @@ export class SoundRecognitionEngine {
   }
 
   /**
-   * Return engine status.
+   * Return recognition engine status.
    */
   getStatus() {
     return {
       isReady: this.isReady,
       isLoading: this.isLoading,
       isProcessing: this.isProcessing,
-      totalFramesProcessed: this.totalFramesProcessed
+      totalFramesProcessed: this.totalFramesProcessed,
+      temporalStatus: this.temporalDetector.getStatus()
     };
   }
 
   /**
-   * Release YAMNet model resources.
+   * Release all model resources.
    */
   close() {
     this.yamnet.close();
+
+    this.temporalDetector.reset();
 
     this.isReady = false;
     this.isLoading = false;

@@ -340,24 +340,31 @@ function updateAiEngineStatus(state) {
 }
 
 // Display live model predictions in Recent Activity.
+
 function renderRecognitionResult(result) {
   if (!recentActivityContainer) return;
 
-  const predictions = (result.predictions || [])
-    .filter((item) => Number.isFinite(item.score))
-    .slice(0, 3);
-
-  if (predictions.length === 0) return;
+  const predictions = (result.predictions || []).slice(0, 3);
+  const confirmed = result.confirmedSounds || [];
 
   const heading = document.createElement('h3');
-  heading.textContent = 'Live sound predictions';
+  heading.textContent = 'Live sound recognition';
 
   const description = document.createElement('p');
   description.textContent =
-    'Top categories predicted by the YAMNet model. Scores are model outputs, not guarantees.';
+    'Environmental sounds analyzed by the YAMNet neural network.';
 
-  const list = document.createElement('div');
-  list.className = 'sound-list';
+  const predictionHeading = document.createElement('h4');
+  predictionHeading.textContent = 'Model predictions';
+
+  const predictionList = document.createElement('div');
+  predictionList.className = 'sound-list';
+
+  if (predictions.length === 0) {
+    const empty = document.createElement('p');
+    empty.textContent = 'No predictions available yet.';
+    predictionList.append(empty);
+  }
 
   predictions.forEach((prediction) => {
     const row = document.createElement('div');
@@ -370,7 +377,7 @@ function renderRecognitionResult(result) {
     name.textContent = prediction.name;
 
     const score = document.createElement('span');
-    score.textContent = 'Model confidence score';
+    score.textContent = 'Raw model prediction';
 
     const percentage = document.createElement('span');
     percentage.className = 'priority medium';
@@ -379,15 +386,58 @@ function renderRecognitionResult(result) {
 
     details.append(name, score);
     row.append(details, percentage);
-    list.append(row);
+    predictionList.append(row);
+  });
+
+  const confirmedHeading = document.createElement('h4');
+  confirmedHeading.textContent = 'Persistent sound patterns';
+
+  const confirmedList = document.createElement('div');
+  confirmedList.className = 'sound-list';
+
+  if (confirmed.length === 0) {
+    const pending = document.createElement('p');
+
+    pending.textContent =
+      'No persistent sound pattern confirmed yet.';
+
+    confirmedList.append(pending);
+  }
+
+  confirmed.forEach((sound) => {
+    const row = document.createElement('div');
+    row.className = 'sound-item';
+
+    const details = document.createElement('div');
+    details.className = 'event-details';
+
+    const name = document.createElement('strong');
+    name.textContent = sound.name;
+
+    const information = document.createElement('span');
+    information.textContent =
+      `${sound.occurrences} matching frames`;
+
+    const percentage = document.createElement('span');
+    percentage.className = 'priority high';
+    percentage.textContent =
+      `${(sound.weightedScore * 100).toFixed(1)}%`;
+
+    details.append(name, information);
+    row.append(details, percentage);
+    confirmedList.append(row);
   });
 
   recentActivityContainer.replaceChildren(
     heading,
     description,
-    list
+    predictionHeading,
+    predictionList,
+    confirmedHeading,
+    confirmedList
   );
 }
+
 
 // Create the YAMNet recognition engine.
 const recognitionEngine = new SoundRecognitionEngine({
@@ -562,6 +612,7 @@ monitorButton.addEventListener('click', async () => {
   if (audioSession.isRunning) {
     try {
       await audioSession.stop();
+      recognitionEngine.resetHistory();
     } catch (error) {
       monitorMessage.textContent =
         error.message || 'Unable to stop monitoring.';
@@ -591,6 +642,7 @@ monitorButton.addEventListener('click', async () => {
       'YAMNet loaded. Connecting microphone...';
 
     // Step 2: Start microphone and audio processing.
+    recognitionEngine.resetHistory();
     const sessionInfo = await audioSession.start();
 
     microphoneWasStarted = true;

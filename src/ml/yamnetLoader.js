@@ -22,7 +22,7 @@ import {
 
 // Official MediaPipe YAMNet model.
 const YAMNET_MODEL_URL =
-  'https://huggingface.co/litert-community/MediaPipe-AudioClassifier-YAMNet/resolve/main/yamnet.tflite';
+  'https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/latest/yamnet.tflite';
 
 // MediaPipe WebAssembly files.
 const MEDIAPIPE_WASM_URL =
