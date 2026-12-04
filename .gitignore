@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+.venv/
+training/data/ESC-50/
+training/data/ESC-50.zip

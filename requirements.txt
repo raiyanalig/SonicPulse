@@ -1,0 +1,23 @@
+
+# Deep learning
+tensorflow==2.22.0
+tensorboard
+
+# Audio processing
+librosa==0.11.0
+soundfile
+
+# Numerical computing
+numpy<2.2
+pandas
+
+# Machine learning and evaluation
+scikit-learn
+
+# Visualization
+matplotlib
+
+# Utilities
+tqdm
+tensorflow-hub==0.16.1
+tf-keras==2.22.0
