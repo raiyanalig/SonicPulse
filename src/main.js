@@ -1,5 +1,6 @@
 
 import './style.css';
+import { AudioCapture } from './audio/audioCapture.js';
 
 const app = document.querySelector('#app');
 
@@ -9,9 +10,9 @@ app.innerHTML = `
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-icon">◖)))</div>
+        <div class="brand-icon">)))</div>
         <div>
-          <h2>SonicPulse <span> AI</span></h2>
+          <h2>Sonic<span>Pulse</span></h2>
           <p>Sound awareness</p>
         </div>
       </div>
@@ -50,7 +51,7 @@ app.innerHTML = `
         <div class="privacy-icon">◇</div>
         <div>
           <strong>Privacy first</strong>
-          <p>Audio processing will run locally in your browser.</p>
+          <p>Audio processing runs locally in your browser.</p>
         </div>
       </div>
     </aside>
@@ -94,8 +95,8 @@ app.innerHTML = `
               <span>Monitoring status</span>
               <span class="stat-icon blue">◉</span>
             </div>
-            <h2>Inactive</h2>
-            <p>Microphone not connected</p>
+            <h2 id="monitoring-value">Inactive</h2>
+            <p id="monitoring-description">Microphone not connected</p>
           </article>
 
           <article class="stat-card">
@@ -137,9 +138,10 @@ app.innerHTML = `
               <p>Listen to and understand your surroundings.</p>
             </div>
 
-            <span class="monitor-status">
+            <span class="monitor-status" id="monitor-status"
+              aria-live="polite">
               <span class="status-dot"></span>
-              Not listening
+              <span id="monitor-status-label">Not listening</span>
             </span>
           </div>
 
@@ -151,20 +153,22 @@ app.innerHTML = `
               </div>
             </div>
 
-            <h3>Ready to listen?</h3>
+            <h3 id="monitor-heading">Ready to listen?</h3>
 
-            <p>
-              Your microphone is currently inactive.
-              Audio monitoring will be enabled in Module 2.
+            <p id="monitor-description">
+              Start monitoring when you are ready.
+              Your browser will ask for microphone permission.
             </p>
 
-            <button class="start-button" disabled
-              title="Microphone functionality will be added in Module 2">
-              <span>◉</span>
-              Microphone setup — coming next
+            <button class="start-button" id="monitor-button" type="button">
+              <span id="monitor-button-icon">◉</span>
+              <span id="monitor-button-label">Start monitoring</span>
             </button>
 
-            <div class="privacy-note">
+            <p class="monitor-message" id="monitor-message"
+              role="status" aria-live="polite"></p>
+
+            <div class="privacy-note" id="privacy-note">
               ◈ Your microphone has not been accessed.
             </div>
 
@@ -237,7 +241,7 @@ app.innerHTML = `
               <h3>No activity yet</h3>
               <p>
                 Detected sounds will appear here
-                after audio monitoring is enabled.
+                after the AI engine is connected.
               </p>
             </div>
           </article>
@@ -245,7 +249,7 @@ app.innerHTML = `
         </section>
 
         <footer class="footer">
-          <span>SonicPulse AI · Environmental Sound Awareness</span>
+          <span>SonicPulse · Environmental Sound Awareness</span>
           <span>Built with privacy in mind</span>
         </footer>
 
@@ -254,6 +258,9 @@ app.innerHTML = `
   </div>
 `;
 
+// --------------------------------------------------
+// Date
+// --------------------------------------------------
 
 const dateElement = document.querySelector('#today-date');
 
@@ -268,3 +275,144 @@ if (dateElement) {
     }
   );
 }
+
+// --------------------------------------------------
+// Microphone monitoring
+// --------------------------------------------------
+
+const monitorButton = document.querySelector('#monitor-button');
+const monitorButtonIcon = document.querySelector('#monitor-button-icon');
+const monitorButtonLabel = document.querySelector('#monitor-button-label');
+
+const monitorStatus = document.querySelector('#monitor-status');
+const monitorStatusLabel = document.querySelector('#monitor-status-label');
+
+const monitoringValue = document.querySelector('#monitoring-value');
+const monitoringDescription = document.querySelector(
+  '#monitoring-description'
+);
+
+const monitorHeading = document.querySelector('#monitor-heading');
+const monitorDescription = document.querySelector('#monitor-description');
+
+const monitorMessage = document.querySelector('#monitor-message');
+const privacyNote = document.querySelector('#privacy-note');
+
+let microphoneWasStarted = false;
+
+// Create the audio capture service.
+const audioCapture = new AudioCapture({
+  onStateChange: ({ state, message }) => {
+    updateMonitoringUI(state, message);
+  }
+});
+
+// Update the dashboard whenever microphone state changes.
+function updateMonitoringUI(state, message = '') {
+  const isActive = state === 'active';
+
+  const isPending =
+    state === 'requesting' || state === 'stopping';
+
+  const statusLabels = {
+    idle: 'Not listening',
+    requesting: 'Requesting permission',
+    active: 'Listening',
+    stopping: 'Stopping',
+    error: 'Not listening'
+  };
+
+  monitorStatusLabel.textContent =
+    statusLabels[state] || 'Not listening';
+
+  monitorStatus.classList.toggle('is-active', isActive);
+
+  monitoringValue.textContent =
+    isActive ? 'Active' :
+    isPending ? 'Connecting' : 'Inactive';
+
+  monitoringDescription.textContent =
+    isActive
+      ? 'Microphone connected'
+      : isPending
+        ? 'Connecting to microphone...'
+        : 'Microphone not connected';
+
+  monitorHeading.textContent =
+    isActive
+      ? 'SonicPulse is listening'
+      : isPending
+        ? 'Connecting to microphone...'
+        : state === 'error'
+          ? 'Microphone unavailable'
+          : 'Ready to listen?';
+
+  monitorDescription.textContent =
+    isActive
+      ? 'Microphone audio is being captured locally in this browser.'
+      : isPending
+        ? 'Please wait while SonicPulse connects to your microphone.'
+        : 'Start monitoring when you are ready. Your browser will ask for microphone permission.';
+
+  monitorButton.disabled = isPending;
+
+  monitorButtonLabel.textContent =
+    isActive
+      ? 'Stop monitoring'
+      : state === 'requesting'
+        ? 'Requesting access...'
+        : state === 'stopping'
+          ? 'Stopping...'
+          : 'Start monitoring';
+
+  monitorButtonIcon.textContent = isActive ? '■' : '◉';
+
+  monitorButton.classList.toggle('is-active', isActive);
+
+  privacyNote.textContent =
+    isActive
+      ? '◈ Microphone active. Audio stays in this browser and is not uploaded.'
+      : microphoneWasStarted
+        ? '◈ Microphone disconnected. No audio is being captured.'
+        : '◈ Your microphone has not been accessed.';
+
+  if (state === 'error') {
+    monitorMessage.textContent = message || 'Unable to access the microphone.';
+  } else if (state === 'requesting' || state === 'idle') {
+    monitorMessage.textContent = '';
+  }
+}
+
+// Start or stop microphone capture when the button is clicked.
+monitorButton.addEventListener('click', async () => {
+  monitorMessage.textContent = '';
+
+  if (audioCapture.isActive) {
+    try {
+      await audioCapture.stop();
+    } catch (error) {
+      monitorMessage.textContent =
+        error.message || 'Unable to stop microphone capture.';
+    }
+
+    return;
+  }
+
+  try {
+    const audioNodes = await audioCapture.start();
+
+    microphoneWasStarted = true;
+
+    monitoringDescription.textContent =
+      `Microphone connected · ${audioNodes.sampleRate.toLocaleString()} Hz`;
+
+    privacyNote.textContent =
+      '◈ Microphone active. Audio stays in this browser and is not uploaded.';
+  } catch (error) {
+    monitorMessage.textContent =
+      error.message || 'Unable to start microphone capture.';
+  }
+});
+
+// Initial dashboard state.
+updateMonitoringUI('idle');
