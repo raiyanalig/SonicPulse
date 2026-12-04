@@ -2,31 +2,35 @@
 /**
  * SonicPulse - Audio Processor
  *
- * Responsibilities:
- * - Convert multichannel audio into mono.
- * - Resample audio to the target sample rate.
- * - Divide audio into frames for YAMNet processing.
+ * Prepares microphone audio for the MediaPipe YAMNet model.
  *
- * This module prepares audio data. It does not perform
- * AI predictions or record audio by itself.
+ * Model input:
+ * - Mono audio
+ * - 16,000 Hz sample rate
+ * - 15,600 samples per frame
+ * - 0.975-second frame duration
  */
 
 export class AudioProcessor {
   constructor({
     targetSampleRate = 16000,
-    frameDuration = 0.96,
-    hopDuration = 0.48
+    frameDuration = 0.975,
+    hopDuration = 0.4875
   } = {}) {
     if (!Number.isFinite(targetSampleRate) || targetSampleRate <= 0) {
-      throw new Error('Target sample rate must be a positive number.');
+      throw new Error('Target sample rate must be positive.');
     }
 
     if (!Number.isFinite(frameDuration) || frameDuration <= 0) {
-      throw new Error('Frame duration must be a positive number.');
+      throw new Error('Frame duration must be positive.');
     }
 
     if (!Number.isFinite(hopDuration) || hopDuration <= 0) {
-      throw new Error('Hop duration must be a positive number.');
+      throw new Error('Hop duration must be positive.');
+    }
+
+    if (hopDuration > frameDuration) {
+      throw new Error('Hop duration cannot exceed frame duration.');
     }
 
     this.targetSampleRate = targetSampleRate;
@@ -43,29 +47,30 @@ export class AudioProcessor {
   }
 
   /**
-   * Convert multiple audio channels into one mono channel.
-   *
-   * @param {Float32Array[]} channels
-   * @returns {Float32Array}
+   * Convert multiple audio channels into mono.
    */
   downmixToMono(channels) {
     if (!Array.isArray(channels) || channels.length === 0) {
       throw new Error('At least one audio channel is required.');
     }
 
-    const channelLength = channels[0]?.length;
+    for (const channel of channels) {
+      if (!(channel instanceof Float32Array)) {
+        throw new TypeError(
+          'Each audio channel must be a Float32Array.'
+        );
+      }
+    }
 
-    if (!Number.isInteger(channelLength) || channelLength === 0) {
-      throw new Error('Audio channels must contain audio samples.');
+    const channelLength = channels[0].length;
+
+    if (channelLength === 0) {
+      throw new Error('Audio channels cannot be empty.');
     }
 
     for (const channel of channels) {
-      if (!(channel instanceof Float32Array)) {
-        throw new TypeError('Each audio channel must be a Float32Array.');
-      }
-
       if (channel.length !== channelLength) {
-        throw new Error('All audio channels must have equal lengths.');
+        throw new Error('Audio channels must have equal lengths.');
       }
     }
 
@@ -74,16 +79,15 @@ export class AudioProcessor {
     }
 
     const mono = new Float32Array(channelLength);
-    const channelCount = channels.length;
 
-    for (let sample = 0; sample < channelLength; sample++) {
+    for (let i = 0; i < channelLength; i++) {
       let total = 0;
 
       for (const channel of channels) {
-        total += channel[sample];
+        total += channel[i];
       }
 
-      mono[sample] = total / channelCount;
+      mono[i] = total / channels.length;
     }
 
     return mono;
@@ -91,17 +95,12 @@ export class AudioProcessor {
 
   /**
    * Resample audio using windowed-sinc interpolation.
-   *
-   * This applies low-pass filtering when downsampling
-   * to help reduce aliasing.
-   *
-   * @param {Float32Array} input
-   * @param {number} sourceSampleRate
-   * @returns {Float32Array}
    */
   resample(input, sourceSampleRate) {
     if (!(input instanceof Float32Array)) {
-      throw new TypeError('Input audio must be a Float32Array.');
+      throw new TypeError(
+        'Input audio must be a Float32Array.'
+      );
     }
 
     if (!Number.isFinite(sourceSampleRate) || sourceSampleRate <= 0) {
@@ -118,15 +117,12 @@ export class AudioProcessor {
 
     const ratio = sourceSampleRate / this.targetSampleRate;
 
-    const outputLength = Math.ceil(
-      input.length / ratio
-    );
+    const outputLength = Math.ceil(input.length / ratio);
 
     const output = new Float32Array(outputLength);
 
     const radius = 16;
 
-    // Reduce the cutoff frequency when downsampling.
     const cutoff = Math.min(
       1,
       this.targetSampleRate / sourceSampleRate
@@ -149,18 +145,16 @@ export class AudioProcessor {
       let weightTotal = 0;
 
       for (
-        let sampleIndex = firstSample;
-        sampleIndex <= lastSample;
-        sampleIndex++
+        let j = firstSample;
+        j <= lastSample;
+        j++
       ) {
-        const distance = center - sampleIndex;
-        const absoluteDistance = Math.abs(distance);
+        const distance = center - j;
 
-        if (absoluteDistance >= radius) {
+        if (Math.abs(distance) >= radius) {
           continue;
         }
 
-        // Low-pass sinc filter.
         const scaledDistance = distance * cutoff;
 
         const sinc = scaledDistance === 0
@@ -168,14 +162,13 @@ export class AudioProcessor {
           : Math.sin(Math.PI * scaledDistance) /
             (Math.PI * scaledDistance);
 
-        // Hann-style window.
         const window = 0.5 + 0.5 * Math.cos(
           Math.PI * distance / radius
         );
 
         const weight = cutoff * sinc * window;
 
-        weightedTotal += input[sampleIndex] * weight;
+        weightedTotal += input[j] * weight;
         weightTotal += weight;
       }
 
@@ -188,34 +181,22 @@ export class AudioProcessor {
   }
 
   /**
-   * Prepare channel data for the AI model.
-   *
-   * @param {Float32Array[]} channels
-   * @param {number} sourceSampleRate
-   * @returns {Float32Array}
+   * Convert channel audio into model-ready mono audio.
    */
   prepareAudio(channels, sourceSampleRate) {
     const monoAudio = this.downmixToMono(channels);
 
-    return this.resample(
-      monoAudio,
-      sourceSampleRate
-    );
+    return this.resample(monoAudio, sourceSampleRate);
   }
 
   /**
-   * Divide prepared audio into overlapping frames.
-   *
-   * Default frame duration: 0.96 seconds.
-   * Default hop duration: 0.48 seconds.
-   *
-   * @param {Float32Array} samples
-   * @param {{padFinalFrame?: boolean}} options
-   * @returns {Float32Array[]}
+   * Divide audio into overlapping YAMNet frames.
    */
   createFrames(samples, { padFinalFrame = false } = {}) {
     if (!(samples instanceof Float32Array)) {
-      throw new TypeError('Audio samples must be a Float32Array.');
+      throw new TypeError(
+        'Audio samples must be a Float32Array.'
+      );
     }
 
     if (samples.length === 0) {
@@ -234,7 +215,6 @@ export class AudioProcessor {
       start += this.hopLength;
     }
 
-    // Optionally pad the remaining audio with silence.
     if (padFinalFrame && start < samples.length) {
       const remaining = samples.subarray(start);
 
@@ -253,7 +233,7 @@ export class AudioProcessor {
   }
 
   /**
-   * Return the current processing configuration.
+   * Get the audio-processing configuration.
    */
   getConfiguration() {
     return {

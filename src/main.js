@@ -1,6 +1,7 @@
 
 import './style.css';
-import { AudioCapture } from './audio/audioCapture.js';
+import { SoundRecognitionEngine } from './ml/soundRecognitionEngine.js';
+import { AudioSession } from './audio/audioSession.js';
 
 const app = document.querySelector('#app');
 
@@ -280,6 +281,11 @@ if (dateElement) {
 // Microphone monitoring
 // --------------------------------------------------
 
+
+// --------------------------------------------------
+// Microphone monitoring and audio pipeline
+// --------------------------------------------------
+
 const monitorButton = document.querySelector('#monitor-button');
 const monitorButtonIcon = document.querySelector('#monitor-button-icon');
 const monitorButtonLabel = document.querySelector('#monitor-button-label');
@@ -298,25 +304,172 @@ const monitorDescription = document.querySelector('#monitor-description');
 const monitorMessage = document.querySelector('#monitor-message');
 const privacyNote = document.querySelector('#privacy-note');
 
+
 let microphoneWasStarted = false;
 
-// Create the audio capture service.
-const audioCapture = new AudioCapture({
-  onStateChange: ({ state, message }) => {
-    updateMonitoringUI(state, message);
+// Recent activity container.
+const recentActivityContainer =
+  document.querySelector('.empty-state');
+
+// Update the AI status in the top navigation.
+const aiEngineIndicator =
+  document.querySelector('.offline-indicator');
+
+function updateAiEngineStatus(state) {
+  if (!aiEngineIndicator) return;
+
+  const labels = {
+    loading: 'Loading YAMNet model',
+    ready: 'YAMNet AI ready',
+    error: 'AI engine unavailable',
+    closed: 'AI engine disconnected'
+  };
+
+  const dot = document.createElement('span');
+  dot.className = 'status-dot';
+
+  aiEngineIndicator.replaceChildren(
+    dot,
+    document.createTextNode(labels[state] || 'AI engine not connected')
+  );
+
+  aiEngineIndicator.classList.toggle(
+    'is-active',
+    state === 'ready'
+  );
+}
+
+// Display live model predictions in Recent Activity.
+function renderRecognitionResult(result) {
+  if (!recentActivityContainer) return;
+
+  const predictions = (result.predictions || [])
+    .filter((item) => Number.isFinite(item.score))
+    .slice(0, 3);
+
+  if (predictions.length === 0) return;
+
+  const heading = document.createElement('h3');
+  heading.textContent = 'Live sound predictions';
+
+  const description = document.createElement('p');
+  description.textContent =
+    'Top categories predicted by the YAMNet model. Scores are model outputs, not guarantees.';
+
+  const list = document.createElement('div');
+  list.className = 'sound-list';
+
+  predictions.forEach((prediction) => {
+    const row = document.createElement('div');
+    row.className = 'sound-item';
+
+    const details = document.createElement('div');
+    details.className = 'event-details';
+
+    const name = document.createElement('strong');
+    name.textContent = prediction.name;
+
+    const score = document.createElement('span');
+    score.textContent = 'Model confidence score';
+
+    const percentage = document.createElement('span');
+    percentage.className = 'priority medium';
+    percentage.textContent =
+      `${(prediction.score * 100).toFixed(1)}%`;
+
+    details.append(name, score);
+    row.append(details, percentage);
+    list.append(row);
+  });
+
+  recentActivityContainer.replaceChildren(
+    heading,
+    description,
+    list
+  );
+}
+
+// Create the YAMNet recognition engine.
+const recognitionEngine = new SoundRecognitionEngine({
+  maxResults: 5,
+  scoreThreshold: 0,
+
+  onStateChange: ({ state }) => {
+    updateAiEngineStatus(state);
+  },
+
+  onResult: (result) => {
+    renderRecognitionResult(result);
+  },
+
+  onError: (error) => {
+    console.error('[SonicPulse AI Error]', error);
   }
 });
 
-// Update the dashboard whenever microphone state changes.
+
+// Create the complete audio processing session.
+const audioSession = new AudioSession({
+
+  // Handle microphone and audio pipeline states.
+  onStateChange: ({ state, message }) => {
+    if (state === 'active') {
+      microphoneWasStarted = true;
+
+      // The microphone is connected, but the audio
+      // processing worklet is still initializing.
+      updateMonitoringUI('connecting');
+      return;
+    }
+
+    if (state === 'streaming') {
+      updateMonitoringUI('active');
+      return;
+    }
+
+    updateMonitoringUI(state, message);
+  },
+
+  // Receive prepared audio frames.
+  onAudioFrame: (frame) => {
+  recognitionEngine.recognize(frame);
+},
+
+  // Receive relative microphone sound levels.
+  onAudioLevel: ({ soundLevel, peakLevel }) => {
+    monitorStatus.setAttribute(
+      'aria-label',
+      `Listening. Relative sound level ${soundLevel} out of 100. Peak ${peakLevel} out of 100.`
+    );
+  },
+
+  // Handle audio processing errors.
+  onError: (error) => {
+    console.error('[SonicPulse Audio Error]', error);
+
+    monitorMessage.textContent =
+      error?.message || 'An audio processing error occurred.';
+  }
+});
+
+// --------------------------------------------------
+// Update dashboard based on monitoring state
+// --------------------------------------------------
+
 function updateMonitoringUI(state, message = '') {
+
   const isActive = state === 'active';
 
-  const isPending =
-    state === 'requesting' || state === 'stopping';
+  const isPending = [
+    'requesting',
+    'connecting',
+    'stopping'
+  ].includes(state);
 
   const statusLabels = {
     idle: 'Not listening',
     requesting: 'Requesting permission',
+    connecting: 'Connecting audio pipeline',
     active: 'Listening',
     stopping: 'Stopping',
     error: 'Not listening'
@@ -328,12 +481,15 @@ function updateMonitoringUI(state, message = '') {
   monitorStatus.classList.toggle('is-active', isActive);
 
   monitoringValue.textContent =
-    isActive ? 'Active' :
-    isPending ? 'Connecting' : 'Inactive';
+    isActive
+      ? 'Active'
+      : isPending
+        ? 'Connecting'
+        : 'Inactive';
 
   monitoringDescription.textContent =
     isActive
-      ? 'Microphone connected'
+      ? 'Microphone and audio pipeline connected'
       : isPending
         ? 'Connecting to microphone...'
         : 'Microphone not connected';
@@ -342,17 +498,19 @@ function updateMonitoringUI(state, message = '') {
     isActive
       ? 'SonicPulse is listening'
       : isPending
-        ? 'Connecting to microphone...'
+        ? 'Connecting to audio...'
         : state === 'error'
           ? 'Microphone unavailable'
           : 'Ready to listen?';
 
   monitorDescription.textContent =
     isActive
-      ? 'Microphone audio is being captured locally in this browser.'
+      ? 'Audio is being captured and prepared locally for AI processing.'
       : isPending
-        ? 'Please wait while SonicPulse connects to your microphone.'
-        : 'Start monitoring when you are ready. Your browser will ask for microphone permission.';
+        ? 'Please wait while SonicPulse initializes the audio pipeline.'
+        : state === 'error'
+          ? 'Check your microphone permission and browser compatibility.'
+          : 'Start monitoring when you are ready. Your browser will ask for microphone permission.';
 
   monitorButton.disabled = isPending;
 
@@ -363,56 +521,108 @@ function updateMonitoringUI(state, message = '') {
         ? 'Requesting access...'
         : state === 'stopping'
           ? 'Stopping...'
-          : 'Start monitoring';
+          : state === 'connecting'
+            ? 'Connecting...'
+            : 'Start monitoring';
 
-  monitorButtonIcon.textContent = isActive ? '■' : '◉';
+  monitorButtonIcon.textContent =
+    isActive ? '■' : '◉';
 
   monitorButton.classList.toggle('is-active', isActive);
 
   privacyNote.textContent =
     isActive
-      ? '◈ Microphone active. Audio stays in this browser and is not uploaded.'
+      ? '◈ Audio is processed locally. Nothing is being uploaded.'
       : microphoneWasStarted
         ? '◈ Microphone disconnected. No audio is being captured.'
         : '◈ Your microphone has not been accessed.';
 
   if (state === 'error') {
-    monitorMessage.textContent = message || 'Unable to access the microphone.';
-  } else if (state === 'requesting' || state === 'idle') {
+    monitorMessage.textContent =
+      message || 'Unable to start audio monitoring.';
+  } else if (
+    state === 'requesting' ||
+    state === 'connecting' ||
+    state === 'idle'
+  ) {
     monitorMessage.textContent = '';
   }
 }
 
-// Start or stop microphone capture when the button is clicked.
+// --------------------------------------------------
+// Start and stop monitoring
+// --------------------------------------------------
+
+
 monitorButton.addEventListener('click', async () => {
+
   monitorMessage.textContent = '';
 
-  if (audioCapture.isActive) {
+  // Stop the current session.
+  if (audioSession.isRunning) {
     try {
-      await audioCapture.stop();
+      await audioSession.stop();
     } catch (error) {
       monitorMessage.textContent =
-        error.message || 'Unable to stop microphone capture.';
+        error.message || 'Unable to stop monitoring.';
     }
 
     return;
   }
 
+  // Show model-loading status.
+  monitorButton.disabled = true;
+
+  monitorButtonLabel.textContent = 'Loading AI model...';
+
+  monitorHeading.textContent =
+    'Preparing sound recognition...';
+
+  monitorStatusLabel.textContent = 'Loading AI model';
+
+  monitorMessage.textContent =
+    'Loading the YAMNet model. An internet connection is required on first load.';
+
   try {
-    const audioNodes = await audioCapture.start();
+    // Step 1: Load the pretrained neural network.
+    await recognitionEngine.load();
+
+    monitorMessage.textContent =
+      'YAMNet loaded. Connecting microphone...';
+
+    // Step 2: Start microphone and audio processing.
+    const sessionInfo = await audioSession.start();
 
     microphoneWasStarted = true;
 
-    monitoringDescription.textContent =
-      `Microphone connected · ${audioNodes.sampleRate.toLocaleString()} Hz`;
+    console.info(
+      '[SonicPulse] Recognition started:',
+      sessionInfo
+    );
 
-    privacyNote.textContent =
-      '◈ Microphone active. Audio stays in this browser and is not uploaded.';
+    monitoringDescription.textContent =
+      `Microphone connected · ${sessionInfo.sampleRate.toLocaleString()} Hz`;
+
   } catch (error) {
+
+    console.error(
+      '[SonicPulse] Recognition startup failed:',
+      error
+    );
+
+    updateMonitoringUI('error', error.message);
+
     monitorMessage.textContent =
-      error.message || 'Unable to start microphone capture.';
+      error.message || 'Unable to start sound recognition.';
+
+  } finally {
+
+    if (!audioSession.isRunning) {
+      monitorButton.disabled = false;
+    }
   }
 });
 
-// Initial dashboard state.
+
+// Set the initial dashboard state.
 updateMonitoringUI('idle');
