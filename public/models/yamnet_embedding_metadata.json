@@ -1,0 +1,44 @@
+{
+    "project": "SonicPulse",
+    "model_name": "YAMNet Embedding Extractor",
+    "model_source": "https://tfhub.dev/google/yamnet/1",
+    "format": "TensorFlow Lite",
+    "model_file": "yamnet_embedding_extractor.tflite",
+    "input": {
+        "shape": [
+            80000
+        ],
+        "sample_rate": 16000,
+        "duration_seconds": 5.0,
+        "channels": 1,
+        "dtype": "float32",
+        "amplitude_range": [
+            -1.0,
+            1.0
+        ]
+    },
+    "output": {
+        "shape": [
+            1,
+            1024
+        ],
+        "dtype": "float32",
+        "embedding_dimension": 1024,
+        "aggregation": "Mean across YAMNet frame embeddings"
+    },
+    "verification": {
+        "input_shape": [
+            80000
+        ],
+        "output_shape": [
+            1,
+            1024
+        ],
+        "reference_shape": [
+            1,
+            1024
+        ],
+        "maximum_absolute_error": 4.470348358154297e-06,
+        "parity_check_passed": true
+    }
+}

@@ -1,0 +1,96 @@
+{
+    "project": "SonicPulse",
+    "model_name": "SonicPulse ESC-50 Classifier V2",
+    "format": "TensorFlow Lite",
+    "model_file": "sonicpulse_classifier_v2.tflite",
+    "labels_file": "sonicpulse_classifier_v2_labels.json",
+    "input": {
+        "name": "yamnet_mean_embedding",
+        "shape": [
+            1,
+            1024
+        ],
+        "dtype": "float32"
+    },
+    "output": {
+        "shape": [
+            1,
+            50
+        ],
+        "dtype": "float32",
+        "activation": "softmax",
+        "classes": 50
+    },
+    "feature_extraction": {
+        "backbone": "Google YAMNet",
+        "embedding_dimension": 1024,
+        "sample_rate": 16000,
+        "recording_duration": 5.0,
+        "aggregation": "Mean of frame-level embeddings"
+    },
+    "class_names": [
+        "dog",
+        "rooster",
+        "pig",
+        "cow",
+        "frog",
+        "cat",
+        "hen",
+        "insects",
+        "sheep",
+        "crow",
+        "rain",
+        "sea_waves",
+        "crackling_fire",
+        "crickets",
+        "chirping_birds",
+        "water_drops",
+        "wind",
+        "pouring_water",
+        "toilet_flush",
+        "thunderstorm",
+        "crying_baby",
+        "sneezing",
+        "clapping",
+        "breathing",
+        "coughing",
+        "footsteps",
+        "laughing",
+        "brushing_teeth",
+        "snoring",
+        "drinking_sipping",
+        "door_wood_knock",
+        "mouse_click",
+        "keyboard_typing",
+        "door_wood_creaks",
+        "can_opening",
+        "washing_machine",
+        "vacuum_cleaner",
+        "clock_alarm",
+        "clock_tick",
+        "glass_breaking",
+        "helicopter",
+        "chainsaw",
+        "siren",
+        "car_horn",
+        "engine",
+        "train",
+        "church_bells",
+        "airplane",
+        "fireworks",
+        "hand_saw"
+    ],
+    "conversion_verification": {
+        "validation_samples_checked": 32,
+        "keras_output_shape": [
+            32,
+            50
+        ],
+        "tflite_output_shape": [
+            32,
+            50
+        ],
+        "maximum_absolute_error": 3.5762786865234375e-07,
+        "conversion_parity_passed": true
+    }
+}

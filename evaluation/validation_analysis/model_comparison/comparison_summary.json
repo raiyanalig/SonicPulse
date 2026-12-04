@@ -1,0 +1,20 @@
+{
+    "baseline": {
+        "accuracy": 0.835,
+        "macro_precision": 0.8553101343101343,
+        "macro_recall": 0.835,
+        "macro_f1": 0.8327280758457227
+    },
+    "candidate_v2": {
+        "accuracy": 0.8575,
+        "macro_precision": 0.8794224109224109,
+        "macro_recall": 0.8575,
+        "macro_f1": 0.8540988318527017
+    },
+    "improvement": {
+        "accuracy": 0.022500000000000075,
+        "macro_precision": 0.024112276612276662,
+        "macro_recall": 0.022500000000000075,
+        "macro_f1": 0.02137075600697902
+    }
+}

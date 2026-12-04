@@ -1,0 +1,8 @@
+{
+    "validation_fold": 4,
+    "recordings": 400,
+    "accuracy": 0.835,
+    "macro_precision": 0.8553101343101343,
+    "macro_recall": 0.835,
+    "macro_f1": 0.8327280758457227
+}
