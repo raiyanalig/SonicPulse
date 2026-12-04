@@ -157,6 +157,7 @@ Dataset source: https://github.com/karolpiczak/ESC-50
 
 ## 📈 Model Validation Results
 
+
 The SonicPulse V2 candidate achieved the following results on the ESC-50 validation fold:
 
 | Metric | V2 Result |
@@ -166,6 +167,10 @@ The SonicPulse V2 candidate achieved the following results on the ESC-50 validat
 | Macro Recall | 85.75% |
 | Macro F1 Score | 85.41% |
 | Validation Recordings | 400 |
+
+## Confusion Matrix
+![Uploading esc50_confusion_matrix.png…]()
+
 
 These figures represent validation performance on ESC-50, not guaranteed real-world microphone recognition accuracy.
 
